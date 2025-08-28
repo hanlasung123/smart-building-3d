@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>건물 뼈대 + 옥상 태양광 (local + importmap)</title>
+  <style>
+    html,body{height:100%;margin:0}
+    canvas{display:block}
+    #status{position:fixed;left:8px;top:8px;background:#000;color:#fff;padding:4px 8px;font:12px/1.4 sans-serif;border-radius:6px;opacity:.85}
+  </style>
+
+  <!-- 'three'를 로컬 three.module.js로 매핑 -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./three.module.js"
+    }
+  }
+  </script>
+</head>
+<body>
+<div id="status">loading…</div>
+
+<script type="module">
+  import * as THREE from "three";
+  import { OrbitControls } from "./OrbitControls.js";
+
+  document.getElementById('status').textContent = 'three loaded';
+
+  /* ====== 파라미터(숫자만 바꿔서 모양 조절) ====== */
+  const SCALE = 1;
+  const PODIUM_W = 34*SCALE, PODIUM_D = 22*SCALE, PODIUM_H = 8*SCALE;   // 저층부(포디움)
+  const TOWER_W  = 18*SCALE, TOWER_D  = 12*SCALE, TOWER_H  = 40*SCALE;  // 타워
+  const WING_W   = 10*SCALE, WING_D   = 10*SCALE, WING_H   = 22*SCALE;  // 측면 윙(옵션)
+  const ENTR_W   = 10*SCALE, ENTR_H   = 5*SCALE;                         // 정문 표시
+  const FLOOR_H  = 3*SCALE,  BAY_W    = 3*SCALE;                         // 창문 격자 간격
+  /* ============================================= */
+
+  // 기본 세팅
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0xf2f2f2);
+
+  const camera = new THREE.PerspectiveCamera(60, innerWidth/innerHeight, 0.1, 5000);
+  camera.position.set(PODIUM_W*1.2, TOWER_H*0.7, PODIUM_D*1.8);
+
+  const renderer = new THREE.WebGLRenderer({ antialias:true });
+  renderer.setPixelRatio(devicePixelRatio);
+  renderer.setSize(innerWidth, innerHeight);
+  document.body.appendChild(renderer.domElement);
+
+  // 바닥 그리드
+  const grid = new THREE.GridHelper(600, 300);
+  grid.position.y = -0.01;
+  scene.add(grid);
+
+  // 박스를 모서리 라인으로 추가
+  function addBoxEdges(w,h,d, position, color=0x111111) {
+    const geo = new THREE.BoxGeometry(w,h,d);
+    const edges = new THREE.EdgesGeometry(geo);
+    const line  = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color }));
+    line.position.copy(position);
+    scene.add(line);
+    return line;
+  }
+
+  // 면에 창문 격자(라인) 추가
+  function addFacadeGrid(width, height, spacingX, spacingY, axis, planePos, color=0x444444) {
+    const geom = new THREE.BufferGeometry();
+    const verts = [];
+    const halfW = width/2, halfH = height/2;
+
+    // 수직 라인들
+    for (let x = -halfW + spacingX; x < halfW; x += spacingX) {
+      if (axis === 'x') {
+        verts.push(planePos.x + x, planePos.y - halfH, planePos.z,
+                   planePos.x + x, planePos.y + halfH, planePos.z);
+      } else {
+        verts.push(planePos.x, planePos.y - halfH, planePos.z + x,
+                   planePos.x, planePos.y + halfH, planePos.z + x);
+      }
+    }
+    // 수평 라인들
+    for (let y = -halfH + spacingY; y < halfH; y += spacingY) {
+      if (axis === 'x') {
+        verts.push(planePos.x - halfW, planePos.y + y, planePos.z,
+                   planePos.x + halfW, planePos.y + y, planePos.z);
+      } else {
+        verts.push(planePos.x, planePos.y + y, planePos.z - halfW,
+                   planePos.x, planePos.y + y, planePos.z + halfW);
+      }
+    }
+
+    geom.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+    const lines = new THREE.LineSegments(geom, new THREE.LineBasicMaterial({ color }));
+    scene.add(lines);
+    return lines;
+  }
+
+  // 1) 포디움(저층부)
+  addBoxEdges(PODIUM_W, PODIUM_H, PODIUM_D, new THREE.Vector3(0, PODIUM_H/2, 0));
+
+  // 정문 표시(포디움 전면 중앙)
+  {
+    const x0 = -ENTR_W/2, x1 = ENTR_W/2;
+    const y0 = 0,         y1 = ENTR_H;
+    const z  = PODIUM_D/2 + 0.001;
+    const g = new THREE.BufferGeometry();
+    const v = [
+      x0,y0,z, x1,y0,z,
+      x1,y0,z, x1,y1,z,
+      x1,y1,z, x0,y1,z,
+      x0,y1,z, x0,y0,z
+    ];
+    g.setAttribute('position', new THREE.Float32BufferAttribute(v,3));
+    scene.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color:0x880000 })));
+  }
+
+  // 2) 타워
+  const towerY = PODIUM_H + TOWER_H/2;
+  addBoxEdges(TOWER_W, TOWER_H, TOWER_D, new THREE.Vector3(0, towerY, 0));
+
+  // 타워 창문 격자(정면/후면/측면)
+  addFacadeGrid(TOWER_W, TOWER_H, BAY_W, FLOOR_H, 'x', new THREE.Vector3(0, towerY,  TOWER_D/2));
+  addFacadeGrid(TOWER_W, TOWER_H, BAY_W, FLOOR_H, 'x', new THREE.Vector3(0, towerY, -TOWER_D/2));
+  addFacadeGrid(TOWER_D, TOWER_H, BAY_W, FLOOR_H, 'z', new THREE.Vector3( TOWER_W/2, towerY, 0));
+  addFacadeGrid(TOWER_D, TOWER_H, BAY_W, FLOOR_H, 'z', new THREE.Vector3(-TOWER_W/2, towerY, 0));
+
+  // (옵션) 3) 측면 윙 — 필요 없으면 이 블록 주석 처리해도 됨
+  {
+    const wingX = (PODIUM_W/2 + WING_W/2) - 2*SCALE;
+    const wingY = WING_H/2;
+    addBoxEdges(WING_W, WING_H, WING_D, new THREE.Vector3(wingX, wingY, 0));
+    addFacadeGrid(WING_W, WING_H, BAY_W, FLOOR_H, 'x', new THREE.Vector3(wingX, wingY,  WING_D/2));
+    addFacadeGrid(WING_W, WING_H, BAY_W, FLOOR_H, 'x', new THREE.Vector3(wingX, wingY, -WING_D/2));
+  }
+
+  // 4) 옥상 태양광 패널(한 장)
+  {
+    const panelW = TOWER_W * 0.9;                 // 타워보다 살짝 작게
+    const panelD = TOWER_D * 0.9;
+    const panelY = PODIUM_H + TOWER_H + 0.2*SCALE;
+
+    const panelGeo = new THREE.PlaneGeometry(panelW, panelD);
+    const panelMat = new THREE.MeshBasicMaterial({
+      color: 0x004488,    // 파란 패널 느낌
+      wireframe: false,   // 진짜 판처럼 보이게 면 채움
+      side: THREE.DoubleSide
+    });
+    const panel = new THREE.Mesh(panelGeo, panelMat);
+    panel.rotation.x = -Math.PI/2; // 수평
+    panel.position.set(0, panelY, 0);
+    scene.add(panel);
+  }
+
+  // 조명
+  scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+  const dir = new THREE.DirectionalLight(0xffffff, 0.8);
+  dir.position.set(80, 120, 60);
+  scene.add(dir);
+
+  // 컨트롤
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.target.set(0, (PODIUM_H + TOWER_H*0.5), 0);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.05;
+  controls.maxPolarAngle = Math.PI * 0.495;
+  controls.update();
+
+  // 리사이즈
+  addEventListener("resize", () => {
+    camera.aspect = innerWidth/innerHeight;
+    camera.updateProjectionMatrix();
+    renderer.setSize(innerWidth, innerHeight);
+  });
+
+  // 루프
+  renderer.setAnimationLoop(() => {
+    controls.update();
+    renderer.render(scene, camera);
+  });
+
+  document.getElementById('status').textContent = 'ok – drag/zoom/pan';
+</script>
+
+<!-- 에러를 화면에서 표시 -->
+<script>
+  addEventListener('error', e => {
+    const el = document.getElementById('status');
+    if (el) el.textContent = 'error: ' + e.message;
+  });
+</script>
+</body>
+</html>
